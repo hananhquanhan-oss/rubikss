@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Rubik 3D</title>
+<meta name="theme-color" content="#2f5bea">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap">
+<style>
+:root{--bg:#f3f1ec;--fg:#1d1b22;--card:#fff;--line:#d9d5ca;--acc:#2f5bea;--mut:#6b6773;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17161b;--fg:#f1eff5;--card:#24222b;--line:#3a3745;--acc:#7c9bff;--mut:#a29fae;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#17161b;--fg:#f1eff5;--card:#24222b;--line:#3a3745;--acc:#7c9bff;--mut:#a29fae;color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:'Be Vietnam Pro',system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;min-height:100vh;padding:12px 14px 24px}
+h1{font-size:1.5rem;font-weight:800;margin:6px 0 2px;letter-spacing:-.02em}
+.sub{color:var(--mut);font-size:.9rem;margin:0 0 6px;text-align:center}
+.stats{display:flex;gap:20px;font-weight:600;font-size:1rem}
+.scene{width:100%;max-width:420px;height:300px;perspective:900px;display:flex;align-items:center;justify-content:center;touch-action:none;cursor:grab;user-select:none}
+.cube{position:relative;width:0;height:0;transform-style:preserve-3d}
+.cubie{position:absolute;width:64px;height:64px;left:-32px;top:-32px;transform-style:preserve-3d}
+.f{position:absolute;width:64px;height:64px;border:3px solid #111;border-radius:9px;backface-visibility:hidden}
+.panel{width:100%;max-width:420px;display:grid;gap:10px;margin-top:6px}
+.faces{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.row{display:flex;align-items:center;justify-content:space-between;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 8px 6px 12px;font-weight:600}
+.row span{display:flex;align-items:center;gap:8px}
+.dot{width:14px;height:14px;border-radius:4px;border:1px solid #0003}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:10px;min-height:44px;min-width:44px;font-weight:600}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:active{transform:scale(.96)}
+.row button{font-size:1.3rem;padding:0 6px}
+.main{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.main .p{background:var(--acc);color:#fff;border-color:transparent}
+.msg{min-height:1.4em;text-align:center;font-weight:600}
+video{width:120px;border-radius:10px;transform:scaleX(-1);display:none;margin:0 auto}
+@media (prefers-reduced-motion:reduce){button:active{transform:none}}
+</style>
+</head>
+<body>
+<h1>Rubik 3D</h1>
+<p class="sub">Kéo một ngón để xoay khối. Hai ngón: chụm để phóng to, xoay để lăn khối. Bấm mũi tên để xoay từng mặt.</p>
+<div class="stats"><div>Lượt: <span id="mv">0</span></div><div>Thời gian: <span id="tm">0:00</span></div><div>Kỷ lục: <span id="bt">--</span></div></div>
+<div class="scene" id="scene"><div class="cube" id="cube"></div></div>
+<div class="msg" id="msg">Bấm “Trộn” để bắt đầu</div>
+<div class="panel">
+<div class="main">
+<button class="p" id="shuf">Trộn</button>
+<button id="solve">Giải giúp tôi</button>
+<button id="reset">Làm lại</button>
+<button id="cam">Điều khiển bằng tay</button>
+<button id="lvl">Độ khó: Vừa</button>
+<button id="snd">Âm thanh: Bật</button>
+<button id="flip">Đổi camera trước/sau</button>
+<button id="vw">Nhìn lại từ đầu</button>
+</div>
+<video id="vid" playsinline muted></video>
+<canvas id="ov" width="240" height="180" style="display:none;margin:0 auto;border-radius:10px;max-width:100%"></canvas>
+<div class="faces" id="faces"></div>
+</div>
+<script>
+window.addEventListener('error',e=>{const m=document.getElementById('msg');if(m)m.textContent='Lỗi: '+e.message});
+function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
+const LV=[['Dễ',6],['Vừa',14],['Khó',22]];let lv=+(store('lv')||1);if(!(lv>=0&&lv<3))lv=1;
+let snd=true,ac=null;
+function beep(f=440,d=.06){if(!snd)return;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.value=.05;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
+function showBest(){const b=store('best'+lv);document.getElementById('bt').textContent=b?Math.floor(b/60)+':'+String(b%60).padStart(2,'0'):'--'}
+function confetti(){for(let i=0;i<40;i++){const e=document.createElement('div');e.textContent=['🎉','✨','🟥','🟩','🟦','🟨'][i%6];e.style.cssText='position:fixed;top:-20px;left:'+Math.random()*100+'vw;font-size:'+(16+Math.random()*16)+'px;pointer-events:none;transition:transform 2.5s ease-in,opacity 2.5s;z-index:9';document.body.appendChild(e);requestAnimationFrame(()=>{e.style.transform='translateY('+(innerHeight+40)+'px) rotate('+Math.random()*360+'deg)';e.style.opacity='.2'});setTimeout(()=>e.remove(),2700)}}
+const S=64,H=S/2;
+const COL={'0+':'#e5383b','0-':'#ff8c1a','1-':'#f5f5f5','1+':'#ffd60a','2+':'#2dc653','2-':'#2b6cff'};
+const FACES=[[0,1,'rotateY(90deg)'],[0,-1,'rotateY(-90deg)'],[1,1,'rotateX(-90deg)'],[1,-1,'rotateX(90deg)'],[2,1,''],[2,-1,'rotateY(180deg)']];
+const I=[[1,0,0],[0,1,0],[0,0,1]];
+const cube=document.getElementById('cube');
+let cubies=[];
+function mk(){cube.innerHTML='';cubies=[];
+for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++)for(let z=-1;z<=1;z++){
+if(!x&&!y&&!z)continue;
+const o=[x,y,z],el=document.createElement('div');el.className='cubie';
+FACES.forEach(([a,s,t])=>{const f=document.createElement('div');f.className='f';
+f.style.transform=t+' translateZ('+H+'px)';
+f.style.background=o[a]===s?COL[a+(s>0?'+':'-')]:'#1a1a1f';el.appendChild(f)});
+cube.appendChild(el);cubies.push({o,p:[...o],R:I.map(r=>[...r]),el})}
+cubies.forEach(c=>draw(c,I))}
+const mul=(A,B)=>A.map((r,i)=>[0,1,2].map(j=>r[0]*B[0][j]+r[1]*B[1][j]+r[2]*B[2][j]));
+const app=(A,v)=>A.map(r=>r[0]*v[0]+r[1]*v[1]+r[2]*v[2]);
+function rot(ax,deg){const a=deg*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+return ax===0?[[1,0,0],[0,c,-s],[0,s,c]]:ax===1?[[c,0,s],[0,1,0],[-s,0,c]]:[[c,-s,0],[s,c,0],[0,0,1]]}
+function draw(c,E){const M=mul(E,c.R),t=app(E,c.p.map(v=>v*S));
+c.el.style.transform='matrix3d('+[M[0][0],M[1][0],M[2][0],0,M[0][1],M[1][1],M[2][1],0,M[0][2],M[1][2],M[2][2],0,t[0],t[1],t[2],1].map(n=>n.toFixed(4)).join(',')+')'}
+let busy=false,queue=[],hist=[],moves=0,t0=0,playing=false,timer=null,solving=false;
+function turn(ax,sg,dir,rec=true,fast=false){return new Promise(res=>{
+const sel=cubies.filter(c=>c.p[ax]===sg),dur=fast?110:240,st=performance.now(),ang=dir*sg*90;
+(function f(n){let k=Math.min(1,(n-st)/dur);k=k*k*(3-2*k);
+const E=rot(ax,ang*k);sel.forEach(c=>draw(c,E));
+if(k<1)requestAnimationFrame(f);else{const B=rot(ax,ang).map(r=>r.map(Math.round));
+sel.forEach(c=>{c.R=mul(B,c.R).map(r=>r.map(Math.round));c.p=app(B,c.p).map(Math.round);draw(c,I)});
+if(!fast)beep(300+ax*80);if(rec)hist.push([ax,sg,dir]);res()}})(st)})}
+async function run(){if(busy)return;busy=true;
+while(queue.length){const m=queue.shift();await turn(m[0],m[1],m[2],m[3]!==false,m[4])}
+busy=false;check()}
+function user(ax,sg,dir){if(solving)return;queue.push([ax,sg,dir,true,false]);
+if(playing){moves++;mv.textContent=moves;startTimer()}run()}
+function startTimer(){if(timer)return;t0=performance.now();timer=setInterval(()=>{const s=Math.floor((performance.now()-t0)/1000);tm.textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')},500)}
+function isSolved(){return cubies.every(c=>c.p.every((v,i)=>v===c.o[i])&&c.R.every((r,i)=>r.every((v,j)=>v===I[i][j])))}
+function check(){if(solving){solving=false;msg.textContent='Đã giải xong!';return}
+if(playing&&isSolved()&&moves>0){playing=false;clearInterval(timer);timer=null;const sec=Math.floor((performance.now()-t0)/1000);let nb='';const bs=store('best'+lv);if(!bs||sec<+bs){store('best'+lv,sec);nb=' Kỷ lục mới!';showBest()}msg.textContent='Chúc mừng! Bạn giải xong sau '+moves+' lượt, '+tm.textContent+'.'+nb;beep(880,.25);confetti()}}
+const mv=document.getElementById('mv'),tm=document.getElementById('tm'),msg=document.getElementById('msg');
+const NAMES=[['Trên',1,-1,'#f5f5f5'],['Dưới',1,1,'#ffd60a'],['Trái',0,-1,'#ff8c1a'],['Phải',0,1,'#e5383b'],['Trước',2,1,'#2dc653'],['Sau',2,-1,'#2b6cff']];
+const faces=document.getElementById('faces');
+NAMES.forEach(([n,ax,sg,col])=>{const r=document.createElement('div');r.className='row';
+r.innerHTML='<span><i class="dot" style="background:'+col+'"></i>'+n+'</span><span></span>';
+[['↺',-1,'ngược chiều kim đồng hồ'],['↻',1,'theo chiều kim đồng hồ']].forEach(([l,d,a])=>{const b=document.createElement('button');
+b.textContent=l;b.setAttribute('aria-label','Xoay mặt '+n+' '+a);b.onclick=()=>user(ax,sg,d);r.lastChild.appendChild(b)});faces.appendChild(r)});
+function reset(){mk();hist=[];queue=[];moves=0;mv.textContent=0;tm.textContent='0:00';clearInterval(timer);timer=null;playing=false;solving=false}
+document.getElementById('reset').onclick=()=>{if(busy)return;reset();msg.textContent='Đã làm lại. Bấm “Trộn” để chơi.'};
+document.getElementById('shuf').onclick=async()=>{if(busy)return;reset();msg.textContent='Đang trộn...';
+let last=-1;for(let i=0;i<LV[lv][1];i++){let k;do k=Math.floor(Math.random()*6);while(k===last);last=k;const [, ax,sg]=NAMES[k];queue.push([ax,sg,Math.random()<.5?1:-1,true,true])}
+await run();playing=true;msg.textContent='Hãy đưa các màu về đúng mặt!'};
+document.getElementById('solve').onclick=()=>{if(busy||!hist.length)return;solving=true;playing=false;clearInterval(timer);timer=null;msg.textContent='Đang tự giải...';
+hist.slice().reverse().forEach(([a,s,d])=>queue.push([a,s,-d,false,true]));hist=[];run()};
+let rx=-28,ry=-35,rz=0,tx=0,ty=0,zm=1;const setView=()=>cube.style.transform='translate3d('+tx+'px,'+ty+'px,0) scale('+zm+') rotateX('+rx+'deg) rotateY('+ry+'deg) rotateZ('+rz+'deg)';setView();
+const sc=document.getElementById('scene');
+const pts=new Map();let gd=null,ga=0;const two=()=>{const [a,b]=[...pts.values()];return [Math.hypot(a[0]-b[0],a[1]-b[1]),Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI]};
+sc.addEventListener('pointerdown',e=>{pts.set(e.pointerId,[e.clientX,e.clientY]);sc.setPointerCapture(e.pointerId);if(pts.size===2){[gd,ga]=two()}});
+sc.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;const o=pts.get(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);
+if(pts.size===1){ry+=(e.clientX-o[0])*1;rx-=(e.clientY-o[1])*1}
+else if(pts.size===2){const [d,an]=two();if(gd){let da=an-ga;if(da>180)da-=360;if(da<-180)da+=360;zm=Math.max(.5,Math.min(2,zm*d/gd));rz+=da}gd=d;ga=an}
+setView()});
+const endP=e=>{pts.delete(e.pointerId);gd=null};sc.addEventListener('pointerup',endP);sc.addEventListener('pointercancel',endP);
+const vid=document.getElementById('vid'),camBtn=document.getElementById('cam');let stream=null,loop=0,facing='user';
+camBtn.onclick=async()=>{
+if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;vid.style.display='none';document.getElementById('ov').style.display='none';camBtn.textContent='Điều khiển bằng tay';cancelAnimationFrame(loop);tx=ty=rz=0;zm=1;rx=-28;ry=-35;setView();msg.textContent='Đã tắt camera.';return}
+msg.textContent='Đang xin quyền camera...';try{if(!navigator.mediaDevices)throw{name:'NoCamera'};stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing}});vid.srcObject=stream;await vid.play();
+vid.style.display='block';vid.style.transform=facing==='user'?'scaleX(-1)':'none';camBtn.textContent='Tắt camera';trackHand()}
+catch(e){stream=null;const n=e&&e.name||'lỗi';msg.textContent='Không mở được camera ('+n+'). '+(n==='NotAllowedError'||n==='NoCamera'||n==='SecurityError'?'Trang này chưa được phép dùng camera. Hãy mở bằng địa chỉ https trong Chrome hoặc Safari rồi cho phép camera.':'Hãy kiểm tra quyền camera của trình duyệt.')}};
+function track(){const cv=document.createElement('canvas');cv.width=40;cv.height=30;const cx=cv.getContext('2d',{willReadFrequently:true});let prev=null,last=null;
+const mr=facing==='user'?-1:1;
+(function f(){if(!stream)return;loop=requestAnimationFrame(f);cx.drawImage(vid,0,0,40,30);const d=cx.getImageData(0,0,40,30).data;
+if(prev){let n=0,sx=0,sy=0;for(let i=0;i<d.length;i+=4){const df=Math.abs(d[i]-prev[i])+Math.abs(d[i+1]-prev[i+1])+Math.abs(d[i+2]-prev[i+2]);
+if(df>90){const q=i/4;sx+=q%40;sy+=Math.floor(q/40);n++}}
+if(n>25){const mx=sx/n,my=sy/n;if(last){ry+=mr*(mx-last[0])*7;rx-=(my-last[1])*7;setView()}last=[mx,my]}else last=null}
+prev=new Uint8ClampedArray(d)})()}
+function trackHand(){
+if(typeof Hands==='undefined'){msg.textContent='Chưa tải được AI nhận dạng tay nên dùng chế độ vẫy tay. Vẫy tay để xoay khối.';track();return}
+msg.textContent='Đang tải AI nhận dạng tay (lần đầu mất khoảng 10 giây)...';vid.style.display='none';document.getElementById('ov').style.display='block';
+const hands=new Hands({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/'+f});
+hands.setOptions({maxNumHands:1,modelComplexity:1,minDetectionConfidence:.5,minTrackingConfidence:.4});
+let miss=0,pinched=false;
+const sh=(a,b)=>{let d=b-a;while(d>180)d-=360;while(d<-180)d+=360;return d};
+hands.onResults(r=>{if(!stream)return;
+const ov=document.getElementById('ov'),c=ov.getContext('2d'),W=ov.width,Hh=ov.height,fx=x=>(facing==='user'?1-x:x)*W;
+c.save();if(facing==='user'){c.translate(W,0);c.scale(-1,1)}c.drawImage(r.image,0,0,W,Hh);c.restore();
+const L=r.multiHandLandmarks&&r.multiHandLandmarks[0];
+if(L){c.strokeStyle='#2dc653';c.lineWidth=2;if(typeof HAND_CONNECTIONS!=='undefined')HAND_CONNECTIONS.forEach(([a,b])=>{c.beginPath();c.moveTo(fx(L[a].x),L[a].y*Hh);c.lineTo(fx(L[b].x),L[b].y*Hh);c.stroke()});c.fillStyle='#e5383b';L.forEach(q=>{c.beginPath();c.arc(fx(q.x),q.y*Hh,3,0,7);c.fill()})}
+if(!L){pinched=false;if(++miss>10)msg.textContent='Đưa bàn tay ra trước camera nhé.';return}
+miss=0;const P=i=>[(facing==='user'?1-L[i].x:L[i].x)*1.33,L[i].y,-L[i].z*1.33];
+const w=P(0),a=P(5),b=P(17),m=P(9);
+const u=[a[0]-w[0],a[1]-w[1],a[2]-w[2]],v=[b[0]-w[0],b[1]-w[1],b[2]-w[2]];
+let n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];if(n[2]<0)n=n.map(x=>-x);
+const yaw=Math.max(-85,Math.min(85,Math.atan2(n[0],n[2])*180/Math.PI*1.7)),pit=Math.max(-85,Math.min(85,-Math.atan2(n[1],n[2])*180/Math.PI*1.7));
+const roll=Math.atan2(m[0]-w[0],-(m[1]-w[1]))*180/Math.PI;
+const cxm=(P(0)[0]+P(9)[0])/2/1.33,cym=(L[0].y+L[9].y)/2;
+const ttx=(cxm-.5)*300,tty=(cym-.5)*180,size=Math.hypot(a[0]-b[0],a[1]-b[1]);
+tx+=(ttx-tx)*.4;ty+=(tty-ty)*.4;ry+=((-20+yaw)-ry)*.45;rx+=((-20+pit)-rx)*.45;rz+=sh(rz,roll)*.45;
+zm+=((.6+Math.min(1,size/.3)*.9)-zm)*.25;setView();
+const pd=Math.hypot(L[4].x-L[8].x,L[4].y-L[8].y)/Math.hypot(L[0].x-L[9].x,L[0].y-L[9].y);
+if(pd<.28&&!pinched){pinched=true;const M=mul(mul(rot(0,rx),rot(1,ry)),rot(2,rz));let bi=0,bz=-9;NAMES.forEach(([n,ax,sg],i)=>{const z=M[2][ax]*sg;if(z>bz){bz=z;bi=i}});user(NAMES[bi][1],NAMES[bi][2],1)}else if(pd>.4)pinched=false;
+msg.textContent='Xoay tay để xoay khối. Chụm hai ngón để xoay mặt đang hướng về bạn.'});
+(async function f(){if(!stream)return;try{if(vid.readyState>=2)await hands.send({image:vid})}catch(e){}requestAnimationFrame(f)})()}
+document.getElementById('lvl').onclick=()=>{if(busy)return;lv=(lv+1)%3;store('lv',lv);document.getElementById('lvl').textContent='Độ khó: '+LV[lv][0];showBest()};
+document.getElementById('snd').onclick=()=>{snd=!snd;document.getElementById('snd').textContent='Âm thanh: '+(snd?'Bật':'Tắt');beep(500)};
+document.getElementById('lvl').textContent='Độ khó: '+LV[lv][0];showBest();
+document.getElementById('flip').onclick=async()=>{facing=facing==='user'?'environment':'user';if(stream){await camBtn.onclick();await camBtn.onclick()}else msg.textContent='Đã chọn camera '+(facing==='user'?'trước':'sau')+'. Bấm “Điều khiển bằng tay” để bật.'};
+document.getElementById('vw').onclick=()=>{rx=-28;ry=-35;rz=0;tx=0;ty=0;zm=1;setView()};
+reset();
+</script>
+</body>
+</html>
